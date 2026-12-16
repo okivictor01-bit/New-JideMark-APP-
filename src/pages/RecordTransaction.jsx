@@ -8,8 +8,7 @@ export default function RecordTransaction() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
 
-  // Form State
-  const [category, setCategory] = useState('purchase') // purchase, sale, iou_advance, settlement
+  const [category, setCategory] = useState('purchase')
   const [branchId, setBranchId] = useState('')
   const [supplierId, setSupplierId] = useState('')
   const [productId, setProductId] = useState('')
@@ -17,18 +16,16 @@ export default function RecordTransaction() {
   const [moisture, setMoisture] = useState('')
   const [unitPrice, setUnitPrice] = useState('')
   const [totalAmount, setTotalAmount] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState('cash') // cash, bank, pos
-  const [paymentStatus, setPaymentStatus] = useState('paid') // paid, unpaid
+  const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [paymentStatus, setPaymentStatus] = useState('paid')
   const [notes, setNotes] = useState('')
   const [transDate, setTransDate] = useState(new Date().toISOString().split('T')[0])
 
-  // Fetch dropdown data
   useEffect(() => {
     const fetchData = async () => {
       const { data: b } = await supabase.from('branches').select('id, name')
       const { data: s } = await supabase.from('suppliers').select('id, full_name')
       const { data: p } = await supabase.from('products').select('id, name')
-      
       if (b) setBranches(b)
       if (s) setSuppliers(s)
       if (p) setProducts(p)
@@ -36,49 +33,52 @@ export default function RecordTransaction() {
     fetchData()
   }, [])
 
-  // Auto-calculate Total Amount
   useEffect(() => {
     const qty = parseFloat(quantityKg) || 0
     const price = parseFloat(unitPrice) || 0
-    if (qty > 0 && price > 0) {
-      setTotalAmount((qty * price).toString())
-    } else {
-      setTotalAmount('')
-    }
+    setTotalAmount(qty > 0 && price > 0 ? (qty * price).toString() : '')
   }, [quantityKg, unitPrice])
+
+  const showProductBlock = category === 'purchase' || category === 'sale'
+  const showAmountOnly = category === 'iou_advance' || category === 'settlement' || category === 'iou_settlement'
+  const showPaymentMethod = category !== 'iou_advance' // advance method optional; keep simple
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!branchId) { setMessage('Please select a branch.'); return }
-    
-    setLoading(true)
-    setMessage('')
+    setLoading(true); setMessage('')
 
     const payload = {
       branch_id: branchId,
       supplier_id: supplierId || null,
-      product_id: (category === 'purchase' || category === 'sale') ? productId : null,
-      category: category,
-      payment_status: paymentStatus,
-      quantity_kg: (category === 'purchase' || category === 'sale') ? parseFloat(quantityKg) : null,
-      moisture_percent: (category === 'purchase' || category === 'sale') ? parseFloat(moisture) : null,
-      unit_price: (category === 'purchase' || category === 'sale') ? parseFloat(unitPrice) : null,
+      product_id: showProductBlock ? (productId || null) : null,
+      category,
+      payment_status: showProductBlock ? paymentStatus : 'paid',
+      quantity_kg: showProductBlock ? (parseFloat(quantityKg) || null) : null,
+      moisture_percent: showProductBlock ? (parseFloat(moisture) || null) : null,
+      unit_price: showProductBlock ? (parseFloat(unitPrice) || null) : null,
       total_amount: parseFloat(totalAmount) || 0,
-      payment_method: (category === 'iou_advance' || category === 'settlement') ? null : paymentMethod,
-      notes: notes,
+      payment_method: showPaymentMethod ? paymentMethod : null,
+      notes,
       transaction_date: transDate
     }
 
     const { error } = await supabase.from('transactions').insert([payload])
-
     if (error) setMessage('Error: ' + error.message)
     else {
       setMessage('Transaction recorded successfully!')
-      // Reset form
       setQuantityKg(''); setMoisture(''); setUnitPrice(''); setTotalAmount(''); setNotes('')
     }
     setLoading(false)
   }
+
+  const cats = [
+    ['purchase', 'Purchase'],
+    ['sale', 'Sale'],
+    ['iou_advance', 'IOU (Advance)'],
+    ['settlement', 'Pay Supplier'],
+    ['iou_settlement', 'Settle IOU'],
+  ]
 
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
@@ -87,12 +87,11 @@ export default function RecordTransaction() {
       </div>
 
       <div className="p-4 max-w-2xl mx-auto space-y-4">
-        {/* Category Tabs */}
-        <div className="grid grid-cols-2 gap-2 bg-white p-2 rounded-lg shadow">
-          {['purchase', 'sale', 'iou_advance', 'settlement'].map(cat => (
-            <button key={cat} onClick={() => setCategory(cat)}
-              className={`p-2 rounded text-xs font-bold uppercase ${category === cat ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
-              {cat === 'iou_advance' ? 'IOU (Advance)' : cat}
+        <div className="grid grid-cols-3 gap-2 bg-white p-2 rounded-lg shadow">
+          {cats.map(([val, label]) => (
+            <button key={val} type="button" onClick={() => setCategory(val)}
+              className={`p-2 rounded text-xs font-bold ${category === val ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
+              {label}
             </button>
           ))}
         </div>
@@ -104,7 +103,6 @@ export default function RecordTransaction() {
         )}
 
         <form onSubmit={handleSubmit} className="bg-white p-4 rounded-lg shadow space-y-4">
-          {/* Branch & Supplier */}
           <div>
             <label className="text-xs font-bold text-gray-500">Branch *</label>
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="w-full p-3 border rounded-lg bg-white" required>
@@ -121,8 +119,7 @@ export default function RecordTransaction() {
             </select>
           </div>
 
-          {/* Product & Metrics (Only for Purchase/Sale) */}
-          {(category === 'purchase' || category === 'sale') && (
+          {showProductBlock && (
             <>
               <div>
                 <label className="text-xs font-bold text-gray-500">Product *</label>
@@ -147,23 +144,21 @@ export default function RecordTransaction() {
                   <input type="number" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className="w-full p-3 border rounded-lg" required />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Total Amount (₦)</label>
+                  <label className="text-xs font-bold text-gray-500">Total (₦)</label>
                   <input type="number" value={totalAmount} readOnly className="w-full p-3 border rounded-lg bg-gray-100 font-bold text-green-700" />
                 </div>
               </div>
             </>
           )}
 
-          {/* Amount Only (For IOU / Settlement) */}
-          {(category === 'iou_advance' || category === 'settlement') && (
+          {showAmountOnly && (
             <div>
               <label className="text-xs font-bold text-gray-500">Amount (₦) *</label>
               <input type="number" value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} className="w-full p-3 border rounded-lg font-bold text-green-700" required />
             </div>
           )}
 
-          {/* Payment Details */}
-          {(category === 'purchase' || category === 'sale') && (
+          {showPaymentMethod && (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-gray-500">Method</label>
@@ -173,13 +168,15 @@ export default function RecordTransaction() {
                   <option value="pos">POS</option>
                 </select>
               </div>
-              <div>
-                <label className="text-xs font-bold text-gray-500">Status</label>
-                <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)} className="w-full p-3 border rounded-lg bg-white uppercase">
-                  <option value="paid">Paid</option>
-                  <option value="unpaid">Unpaid</option>
-                </select>
-              </div>
+              {showProductBlock && (
+                <div>
+                  <label className="text-xs font-bold text-gray-500">Status</label>
+                  <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)} className="w-full p-3 border rounded-lg bg-white uppercase">
+                    <option value="paid">Paid</option>
+                    <option value="unpaid">Unpaid</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
