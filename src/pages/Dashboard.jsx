@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
+const sum = (a) => (a || []).reduce((s, i) => s + Number(i.total_amount), 0)
+
 export default function Dashboard() {
   const [transactions, setTransactions] = useState([])
   const [payables, setPayables] = useState(0)
@@ -9,8 +11,6 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-
-  const sum = (a) => (a || []).reduce((s, i) => s + Number(i.total_amount), 0)
 
   useEffect(() => { fetchAll() }, [fromDate, toDate])
 
@@ -30,12 +30,16 @@ export default function Dashboard() {
     const { data: list } = await q.limit(20)
     if (list) setTransactions(list)
 
-    const { data: purU } = await supabase.from('transactions').select('total_amount').eq('category', 'purchase').eq('payment_status', 'unpaid')
-    const { data: set } = await supabase.from('transactions').select('total_amount').eq('category', 'settlement').eq('payment_status', 'paid')
-    setPayables(sum(purU) - sum(set))
-    const { data: iou } = await supabase.from('transactions').select('total_amount').eq('category', 'iou_advance').eq('payment_status', 'paid')
-    const { data: iouS } = await supabase.from('transactions').select('total_amount').eq('category', 'iou_settlement').eq('payment_status', 'paid')
-    setReceivables(sum(iou) - sum(iouS))
+    // Pull ALL rows for correct running balances (RLS scopes by role automatically)
+    const { data: all } = await supabase.from('transactions').select('category, total_amount')
+    const rows = all || []
+    const purchases = sum(rows.filter(r => r.category === 'purchase'))
+    const settlements = sum(rows.filter(r => r.category === 'settlement'))
+    const iouAdv = sum(rows.filter(r => r.category === 'iou_advance'))
+    const iouSet = sum(rows.filter(r => r.category === 'iou_settlement'))
+
+    setPayables(purchases - settlements - iouSet)   // <-- now subtracts settled IOU
+    setReceivables(iouAdv - iouSet)
     setLoading(false)
   }
 
