@@ -16,6 +16,8 @@ export default function RecordTransaction() {
   const [moisture, setMoisture] = useState('')
   const [unitPrice, setUnitPrice] = useState('')
   const [totalAmount, setTotalAmount] = useState('')
+  const [manualTotal, setManualTotal] = useState(false) // Tracks if user typed manually
+  const [iouToSettle, setIouToSettle] = useState('') // New field for settling IOU from purchase
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [paymentStatus, setPaymentStatus] = useState('paid')
   const [notes, setNotes] = useState('')
@@ -33,22 +35,26 @@ export default function RecordTransaction() {
     fetchData()
   }, [])
 
+  // Auto-calculate, but ONLY if user hasn't manually typed in the Total box
   useEffect(() => {
-    const qty = parseFloat(quantityKg) || 0
-    const price = parseFloat(unitPrice) || 0
-    setTotalAmount(qty > 0 && price > 0 ? (qty * price).toString() : '')
-  }, [quantityKg, unitPrice])
+    if (!manualTotal) {
+      const qty = parseFloat(quantityKg) || 0
+      const price = parseFloat(unitPrice) || 0
+      setTotalAmount(qty > 0 && price > 0 ? (qty * price).toString() : '')
+    }
+  }, [quantityKg, unitPrice, manualTotal])
 
   const showProductBlock = category === 'purchase' || category === 'sale'
   const showAmountOnly = category === 'iou_advance' || category === 'settlement' || category === 'iou_settlement'
-  const showPaymentMethod = category !== 'iou_advance' // advance method optional; keep simple
+  const showPaymentMethod = category !== 'iou_advance'
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!branchId) { setMessage('Please select a branch.'); return }
     setLoading(true); setMessage('')
 
-    const payload = {
+    // 1. Prepare the main transaction payload
+    const mainPayload = {
       branch_id: branchId,
       supplier_id: supplierId || null,
       product_id: showProductBlock ? (productId || null) : null,
@@ -63,11 +69,29 @@ export default function RecordTransaction() {
       transaction_date: transDate
     }
 
-    const { error } = await supabase.from('transactions').insert([payload])
-    if (error) setMessage('Error: ' + error.message)
-    else {
+    const { error: err1 } = await supabase.from('transactions').insert([mainPayload])
+    
+    if (err1) {
+      setMessage('Error: ' + err1.message)
+    } else {
+      // 2. If this is a Purchase and user wants to settle IOU, record a second transaction
+      if (category === 'purchase' && supplierId && parseFloat(iouToSettle) > 0) {
+        const settlePayload = {
+          branch_id: branchId,
+          supplier_id: supplierId,
+          category: 'iou_settlement',
+          payment_status: 'paid',
+          total_amount: parseFloat(iouToSettle),
+          transaction_date: transDate,
+          notes: `Settled from purchase of ${quantityKg}kg ${products.find(p=>p.id===productId)?.name || 'goods'}`
+        }
+        await supabase.from('transactions').insert([settlePayload])
+      }
+
       setMessage('Transaction recorded successfully!')
-      setQuantityKg(''); setMoisture(''); setUnitPrice(''); setTotalAmount(''); setNotes('')
+      // Reset form
+      setQuantityKg(''); setMoisture(''); setUnitPrice(''); setTotalAmount(''); setNotes(''); setIouToSettle('')
+      setManualTotal(false)
     }
     setLoading(false)
   }
@@ -145,9 +169,19 @@ export default function RecordTransaction() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-gray-500">Total (₦)</label>
-                  <input type="number" value={totalAmount} readOnly className="w-full p-3 border rounded-lg bg-gray-100 font-bold text-green-700" />
+                  {/* REMOVED readOnly so admin can type manually */}
+                  <input type="number" value={totalAmount} onChange={(e) => { setTotalAmount(e.target.value); setManualTotal(true) }} onFocus={() => setManualTotal(true)} className="w-full p-3 border rounded-lg font-bold text-green-700" />
                 </div>
               </div>
+
+              {/* NEW: Settle IOU from Purchase */}
+              {category === 'purchase' && supplierId && (
+                <div className="bg-yellow-50 p-3 rounded-lg border border-yellow-200">
+                  <label className="text-xs font-bold text-yellow-800">Settle IOU from this delivery (₦)</label>
+                  <p className="text-[10px] text-yellow-700 mb-2">If the supplier owes you an advance, enter amount to clear from this purchase.</p>
+                  <input type="number" value={iouToSettle} onChange={(e) => setIouToSettle(e.target.value)} placeholder="0.00" className="w-full p-3 border rounded-lg bg-white" />
+                </div>
+              )}
             </>
           )}
 
