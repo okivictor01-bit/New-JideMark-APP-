@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
-const sum = (a) => (a || []).reduce((s, i) => s + Number(i.total_amount), 0)
-
 export default function Dashboard() {
   const [transactions, setTransactions] = useState([])
   const [payables, setPayables] = useState(0)
@@ -30,16 +28,25 @@ export default function Dashboard() {
     const { data: list } = await q.limit(20)
     if (list) setTransactions(list)
 
-    // Pull ALL rows for correct running balances (RLS scopes by role automatically)
-    const { data: all } = await supabase.from('transactions').select('category, total_amount')
-    const rows = all || []
-    const purchases = sum(rows.filter(r => r.category === 'purchase'))
-    const settlements = sum(rows.filter(r => r.category === 'settlement'))
-    const iouAdv = sum(rows.filter(r => r.category === 'iou_advance'))
-    const iouSet = sum(rows.filter(r => r.category === 'iou_settlement'))
-
-    setPayables(purchases - settlements - iouSet)   // <-- now subtracts settled IOU
-    setReceivables(iouAdv - iouSet)
+    // Net each supplier's account, then sum positives into the two cards
+    const { data: all } = await supabase.from('transactions').select('supplier_id, category, total_amount')
+    const map = {}
+    ;(all || []).forEach(r => {
+      if (!r.supplier_id) return
+      const m = map[r.supplier_id] || (map[r.supplier_id] = { adv: 0, cash: 0, goods: 0 })
+      const amt = Number(r.total_amount) || 0
+      if (r.category === 'iou_advance') m.adv += amt
+      else if (r.category === 'settlement') m.cash += amt
+      else if (r.category === 'purchase') m.goods += amt
+    })
+    let pay = 0, rec = 0
+    Object.values(map).forEach(m => {
+      const net = m.adv + m.cash - m.goods
+      if (net > 0) rec += net      // supplier owes company (IOU)
+      else pay += -net             // company owes supplier
+    })
+    setPayables(pay)
+    setReceivables(rec)
     setLoading(false)
   }
 
