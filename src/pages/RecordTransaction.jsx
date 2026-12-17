@@ -16,8 +16,8 @@ export default function RecordTransaction() {
   const [moisture, setMoisture] = useState('')
   const [unitPrice, setUnitPrice] = useState('')
   const [totalAmount, setTotalAmount] = useState('')
-  const [manualTotal, setManualTotal] = useState(false) // Tracks if user typed manually
-  const [iouToSettle, setIouToSettle] = useState('') // New field for settling IOU from purchase
+  const [manualTotal, setManualTotal] = useState(false) 
+  const [iouToSettle, setIouToSettle] = useState('') 
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [paymentStatus, setPaymentStatus] = useState('paid')
   const [notes, setNotes] = useState('')
@@ -35,7 +35,7 @@ export default function RecordTransaction() {
     fetchData()
   }, [])
 
-  // Auto-calculate, but ONLY if user hasn't manually typed in the Total box
+  // Auto-calculate Total ONLY if user hasn't manually typed in the Total box
   useEffect(() => {
     if (!manualTotal) {
       const qty = parseFloat(quantityKg) || 0
@@ -53,7 +53,6 @@ export default function RecordTransaction() {
     if (!branchId) { setMessage('Please select a branch.'); return }
     setLoading(true); setMessage('')
 
-    // 1. Prepare the main transaction payload
     const mainPayload = {
       branch_id: branchId,
       supplier_id: supplierId || null,
@@ -74,7 +73,7 @@ export default function RecordTransaction() {
     if (err1) {
       setMessage('Error: ' + err1.message)
     } else {
-      // 2. If this is a Purchase and user wants to settle IOU, record a second transaction
+      // If this is a Purchase and user wants to settle IOU, record a second transaction
       if (category === 'purchase' && supplierId && parseFloat(iouToSettle) > 0) {
         const settlePayload = {
           branch_id: branchId,
@@ -89,7 +88,6 @@ export default function RecordTransaction() {
       }
 
       setMessage('Transaction recorded successfully!')
-      // Reset form
       setQuantityKg(''); setMoisture(''); setUnitPrice(''); setTotalAmount(''); setNotes(''); setIouToSettle('')
       setManualTotal(false)
     }
@@ -165,16 +163,29 @@ export default function RecordTransaction() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-gray-500">Unit Price (₦)</label>
-                  <input type="number" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className="w-full p-3 border rounded-lg" required />
+                  <input type="number" value={unitPrice} onChange={(e) => { setUnitPrice(e.target.value); setManualTotal(true) }} className="w-full p-3 border rounded-lg" required />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-gray-500">Total (₦)</label>
-                  {/* REMOVED readOnly so admin can type manually */}
-                  <input type="number" value={totalAmount} onChange={(e) => { setTotalAmount(e.target.value); setManualTotal(true) }} onFocus={() => setManualTotal(true)} className="w-full p-3 border rounded-lg font-bold text-green-700" />
+                  {/* UPDATED: Now calculates Unit Price automatically when Total is typed */}
+                  <input 
+                    type="number" 
+                    value={totalAmount} 
+                    onChange={(e) => { 
+                      const newTotal = e.target.value;
+                      setTotalAmount(newTotal); 
+                      setManualTotal(true);
+                      // Auto-calculate Unit Price if Quantity is present
+                      const qty = parseFloat(quantityKg);
+                      if (qty > 0 && newTotal) {
+                        setUnitPrice((parseFloat(newTotal) / qty).toString());
+                      }
+                    }} 
+                    className="w-full p-3 border rounded-lg font-bold text-green-700" 
+                  />
                 </div>
               </div>
 
-              {/* NEW: Settle IOU from Purchase */}
               {category === 'purchase' && supplierId && (
                 <div className="bg-yellow-50 p-3 rounded-lg border border-yellow-200">
                   <label className="text-xs font-bold text-yellow-800">Settle IOU from this delivery (₦)</label>
