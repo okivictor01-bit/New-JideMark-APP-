@@ -11,8 +11,6 @@ function App() {
   const [session, setSession] = useState(null)
   const [role, setRole] = useState('')
   const [view, setView] = useState('home')
-  
-  // State for the Statement view
   const [stmtData, setStmtData] = useState({ type: '', id: '', name: '' })
 
   useEffect(() => {
@@ -31,7 +29,6 @@ function App() {
 
   if (!session) return <Login />
 
-  // Helper to open a statement page
   const openStatement = (type, id, name) => {
     setStmtData({ type, id, name })
     setView('statement')
@@ -52,8 +49,6 @@ function App() {
         {view === 'people' && <People onViewStatement={openStatement} />}
         {view === 'statement' && <Statement type={stmtData.type} id={stmtData.id} name={stmtData.name} onBack={() => setView('people')} />}
       </div>
-      
-      {/* Hide nav bar when viewing a statement to give more space */}
       {view !== 'statement' && (
         <div className="bg-white border-t border-gray-200 flex justify-around p-2 z-20 shadow-lg">
           <NavItem id="home" icon="📊" label="Home" />
@@ -66,4 +61,4 @@ function App() {
   )
 }
 
-export default Ap
+export default App
