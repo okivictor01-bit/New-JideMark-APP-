@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 
+const SUPABASE_URL = 'https://ahgrlsnxpyanfnxdjhhp.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFoZ3Jsc254cHlhbmZueGRqaGhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0MDc0MzcsImV4cCI6MjExMjk4MzQzN30.JFUv2TIRXfQO6ffg_LpWgoLqDCzH8tBuXV97M47DidM'
+
 const genPass = () => 'Jm' + Math.random().toString(36).slice(2, 6) + '@' + Math.floor(1000 + Math.random() * 9000)
 
 export default function People() {
@@ -12,12 +15,9 @@ export default function People() {
   const [message, setMessage] = useState('')
   const [showPass, setShowPass] = useState(false)
 
-  // branch form
   const [bName, setBName] = useState(''); const [bLoc, setBLoc] = useState('')
-  // supplier form
   const [sName, setSName] = useState(''); const [sPhone, setSPhone] = useState('')
   const [sBank, setSBank] = useState(''); const [sAcct, setSAcct] = useState(''); const [sAcctName, setSAcctName] = useState('')
-  // user form
   const [uRole, setURole] = useState('manager')
   const [uName, setUName] = useState(''); const [uEmail, setUEmail] = useState('')
   const [uPhone, setUPhone] = useState(''); const [uPass, setUPass] = useState(genPass())
@@ -43,16 +43,37 @@ export default function People() {
     if (error) setMessage('Error: ' + error.message); else { setMessage('Supplier added!'); setSName(''); setSPhone(''); setSBank(''); setSAcct(''); setSAcctName(''); load() }
     setLoading(false)
   }
+
   const addUser = async (e) => {
     e.preventDefault(); setLoading(true); setMessage('')
     if (uRole === 'manager' && !uBranch) { setMessage('Select a branch for the manager'); setLoading(false); return }
     if (uRole === 'supplier' && !uSupplier) { setMessage('Select a supplier'); setLoading(false); return }
-    const { data, error } = await supabase.functions.invoke('create-user', {
-      body: { email: uEmail, password: uPass, full_name: uName, phone: uPhone, role: uRole,
-              branch_id: uRole === 'manager' ? uBranch : null, supplier_id: uRole === 'supplier' ? uSupplier : null }
-    })
-    if (error || !data?.ok) setMessage('Error: ' + (error?.message || data?.error || 'Failed'))
-    else { setMessage(`Created! Share this login — Email: ${uEmail} | Password: ${uPass}`); setUName(''); setUEmail(''); setUPass(genPass()); setShowPass(false); load() }
+
+    const { data: { session } } = await supabase.auth.getSession()
+    try {
+      const res = await fetch(SUPABASE_URL + '/functions/v1/create-user', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + (session?.access_token || ''),
+          'apikey': SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          email: uEmail, password: uPass, full_name: uName, phone: uPhone, role: uRole,
+          branch_id: uRole === 'manager' ? uBranch : null,
+          supplier_id: uRole === 'supplier' ? uSupplier : null,
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setMessage('Error: ' + (json.error || json.message || ('HTTP ' + res.status)))
+      } else {
+        setMessage(`Created! Login — Email: ${uEmail} | Password: ${uPass}`)
+        setUName(''); setUEmail(''); setUPass(genPass()); setShowPass(false); load()
+      }
+    } catch (err) {
+      setMessage('Network error: ' + err.message)
+    }
     setLoading(false)
   }
 
