@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 const genPass = () => 'Jm' + Math.random().toString(36).slice(2, 6) + '@' + Math.floor(1000 + Math.random() * 9000)
 const SUPABASE_URL = 'https://ahgrlsnxpyanfnxdjhhp.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFoZ3Jsc254cHlhbmZueGRqaGhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0MDc0MzcsImV4cCI6MjExMjk4MzQzN30.JFUv2TIRXfQO6ffg_LpWgoLqDCzH8tBuXV97M47DidM'
+const PER_PAGE = 20
 
 export default function People({ onViewStatement }) {
   const [tab, setTab] = useState('users')
@@ -14,18 +15,19 @@ export default function People({ onViewStatement }) {
   const [message, setMessage] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
-  const [editing, setEditing] = useState(null) // {kind:'supplier'|'profile', ...data}
+  const [editing, setEditing] = useState(null)
 
-  // create-branch form
+  // search + pagination for suppliers
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+
   const [bName, setBName] = useState('')
   const [bLoc, setBLoc] = useState('')
-  // create-supplier form
   const [sName, setSName] = useState('')
   const [sPhone, setSPhone] = useState('')
   const [sBank, setSBank] = useState('')
   const [sAcct, setSAcct] = useState('')
   const [sAcctName, setSAcctName] = useState('')
-  // create-user form
   const [uRole, setURole] = useState('manager')
   const [uName, setUName] = useState('')
   const [uEmail, setUEmail] = useState('')
@@ -78,7 +80,6 @@ export default function People({ onViewStatement }) {
     setLoading(false)
   }
 
-  // ---- EDIT ----
   const startEditSupplier = (s) => setEditing({ kind: 'supplier', id: s.id, full_name: s.full_name, phone: s.phone || '', bank_name: s.bank_name || '', account_number: s.account_number || '', account_name: s.account_name || '' })
   const startEditProfile = (p) => setEditing({ kind: 'profile', id: p.id, role: p.role, full_name: p.full_name, phone: p.phone || '', branch_id: p.branch?.id || '', supplier_id: p.supplier?.id || '' })
 
@@ -99,7 +100,6 @@ export default function People({ onViewStatement }) {
     setLoading(false)
   }
 
-  // ---- DELETE / DEACTIVATE ----
   const delSupplier = async (s) => {
     if (!confirm(`Delete supplier "${s.full_name}"? If they have transactions they will be deactivated instead.`)) return
     setLoading(true); setMessage('')
@@ -122,8 +122,17 @@ export default function People({ onViewStatement }) {
     setLoading(false)
   }
 
+  // ===== derived supplier list: active filter -> search -> paginate =====
+  const activeSuppliers = showInactive ? suppliers : suppliers.filter(s => s.is_active !== false)
+  const q = search.trim().toLowerCase()
+  const searched = q
+    ? activeSuppliers.filter(s => (s.full_name || '').toLowerCase().includes(q) || (s.phone || '').toLowerCase().includes(q))
+    : activeSuppliers
+  const totalPages = Math.max(1, Math.ceil(searched.length / PER_PAGE))
+  const safePage = Math.min(page, totalPages)
+  const pageItems = searched.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE)
+
   const tabs = [['users', '👥 Users'], ['branch', '🏬 Branches'], ['supplier', '🧑‍🌾 Suppliers']]
-  const visibleSuppliers = showInactive ? suppliers : suppliers.filter(s => s.is_active !== false)
 
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
@@ -131,13 +140,13 @@ export default function People({ onViewStatement }) {
       <div className="p-4 max-w-2xl mx-auto space-y-4">
         <div className="flex bg-white rounded-lg shadow p-1">
           {tabs.map(([v, l]) => (
-            <button key={v} onClick={() => { setTab(v); setMessage(''); setEditing(null) }} className={`flex-1 p-3 rounded-md text-xs font-bold ${tab === v ? 'bg-green-600 text-white' : 'text-gray-600'}`}>{l}</button>
+            <button key={v} onClick={() => { setTab(v); setMessage(''); setEditing(null); setSearch(''); setPage(1) }} className={`flex-1 p-3 rounded-md text-xs font-bold ${tab === v ? 'bg-green-600 text-white' : 'text-gray-600'}`}>{l}</button>
           ))}
         </div>
 
         {message && <div className={`p-3 rounded-lg text-sm font-medium ${message.indexOf('Error') === 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{message}</div>}
 
-        {/* ===== USERS TAB ===== */}
+        {/* USERS */}
         {tab === 'users' && (
           <>
             <form onSubmit={addUser} className="bg-white p-4 rounded-lg shadow space-y-3">
@@ -185,7 +194,7 @@ export default function People({ onViewStatement }) {
           </>
         )}
 
-        {/* ===== BRANCHES TAB ===== */}
+        {/* BRANCHES */}
         {tab === 'branch' && (
           <div className="space-y-4">
             <form onSubmit={addBranch} className="bg-white p-4 rounded-lg shadow space-y-3">
@@ -206,7 +215,7 @@ export default function People({ onViewStatement }) {
           </div>
         )}
 
-        {/* ===== SUPPLIERS TAB ===== */}
+        {/* SUPPLIERS */}
         {tab === 'supplier' && (
           <div className="space-y-4">
             <form onSubmit={addSupplier} className="bg-white p-4 rounded-lg shadow space-y-3">
@@ -218,35 +227,66 @@ export default function People({ onViewStatement }) {
               <input placeholder="Account Name" value={sAcctName} onChange={(e) => setSAcctName(e.target.value)} className="w-full p-3 border rounded-lg" />
               <button disabled={loading} className="w-full bg-green-600 text-white p-3 rounded-lg font-bold">{loading ? 'Saving...' : 'Save Supplier'}</button>
             </form>
+
             <div className="bg-white rounded-lg shadow overflow-hidden">
-              <div className="p-3 border-b flex justify-between items-center">
-                <h3 className="font-bold text-gray-700">All Suppliers (Tap to view)</h3>
-                <label className="text-xs text-gray-500 flex items-center gap-1"><input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive</label>
-              </div>
-              {visibleSuppliers.map((s) => (
-                <div key={s.id} className="p-3 border-b last:border-0 flex justify-between items-center">
-                  <div onClick={() => onViewStatement('supplier', s.id, s.full_name)} className="flex-1 cursor-pointer active:bg-gray-50">
-                    <p className={`text-sm font-bold ${s.is_active === false ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{s.full_name}</p>
-                    <p className="text-xs text-gray-500">{s.phone}</p>
-                  </div>
-                  <div className="flex gap-2">
-                    {s.is_active === false ? (
-                      <button onClick={() => reactivateSupplier(s)} className="text-green-600 text-lg" title="Reactivate">♻️</button>
-                    ) : (
-                      <>
-                        <button onClick={() => startEditSupplier(s)} className="text-blue-600 text-lg">✏️</button>
-                        <button onClick={() => delSupplier(s)} className="text-red-600 text-lg">🗑</button>
-                      </>
-                    )}
-                  </div>
+              <div className="p-3 border-b">
+                <div className="flex justify-between items-center mb-2">
+                  <h3 className="font-bold text-gray-700">All Suppliers ({searched.length})</h3>
+                  <label className="text-xs text-gray-500 flex items-center gap-1"><input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(1) }} /> Show inactive</label>
                 </div>
-              ))}
+                <input
+                  type="text"
+                  placeholder="🔍 Search by name or phone..."
+                  value={search}
+                  onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+                  className="w-full p-3 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                />
+              </div>
+
+              {pageItems.length === 0 ? (
+                <p className="text-center text-gray-500 py-6 text-sm">No suppliers found{q ? ` for "${search}"` : ''}.</p>
+              ) : (
+                pageItems.map((s) => (
+                  <div key={s.id} className="p-3 border-b last:border-0 flex justify-between items-center">
+                    <div onClick={() => onViewStatement('supplier', s.id, s.full_name)} className="flex-1 cursor-pointer active:bg-gray-50">
+                      <p className={`text-sm font-bold ${s.is_active === false ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{s.full_name}</p>
+                      <p className="text-xs text-gray-500">{s.phone}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      {s.is_active === false ? (
+                        <button onClick={() => reactivateSupplier(s)} className="text-green-600 text-lg" title="Reactivate">♻️</button>
+                      ) : (
+                        <>
+                          <button onClick={() => startEditSupplier(s)} className="text-blue-600 text-lg">✏️</button>
+                          <button onClick={() => delSupplier(s)} className="text-red-600 text-lg">🗑</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              {totalPages > 1 && (
+                <div className="p-3 border-t flex justify-between items-center">
+                  <button
+                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                    disabled={safePage === 1}
+                    className="text-sm font-bold px-3 py-1 rounded bg-gray-100 text-gray-700 disabled:opacity-40"
+                  >← Prev</button>
+                  <span className="text-xs text-gray-600 font-bold">Page {safePage} of {totalPages}</span>
+                  <button
+                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                    disabled={safePage === totalPages}
+                    className="text-sm font-bold px-3 py-1 rounded bg-gray-100 text-gray-700 disabled:opacity-40"
+                  >Next →</button>
+                </div>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* ===== EDIT MODAL ===== */}
+      {/* EDIT MODAL */}
       {editing && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setEditing(null)}>
           <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
